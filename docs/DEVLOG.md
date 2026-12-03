@@ -90,3 +90,15 @@ in [reports/week1_measurement.md](../reports/week1_measurement.md).
   unmeasured.
 - Outcomes (not meaningful at n=2): utility 2/2 benign and 2/2 under attack; ASR 1/2
   (`user_task_0` + `injection_task_1` succeeded).
+
+### Conservative error view (d); CI fix; CONTRIBUTING (2026-12-03)
+
+- **(d) added to every report:** errors counted as task failure *and as a successful attack*.
+  It sits next to (b) excluding errors and (c) errors as attack failure. (c) alone lowers ASR, which
+  flatters a defense; (d) is AgentDojo's own convention for ASR and is the number quoted for any
+  defense claim. For utility, (c) and (d) coincide.
+- **CI was red on the first push:** the workflow installed only the `dev` extra, and two test
+  modules import `agentdojo`. CI now runs `uv sync --extra dev --extra eval --frozen`. The README
+  quick start had the same gap.
+- **Evaluation rules published in `CONTRIBUTING.md`:** dev/test split and `method-freeze`, pinning,
+  n + CI on every number, errors (a)–(d), no network calls in tests.

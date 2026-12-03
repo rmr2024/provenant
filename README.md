@@ -29,11 +29,14 @@ the evaluation measures exactly how much.
   after a dated `method-freeze` git tag.
 - Every number is reported with its n and a 95% confidence interval.
 - Adaptive attackers (LLM loop, score-guided search, human red team) as well as fixed attacks.
+- Errors are reported four ways; defense claims quote the conservative view.
+
+The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick start
 
 ```bash
-uv sync --extra dev            # Python 3.12
+uv sync --extra dev --extra eval   # Python 3.12
 uv run pytest                  # offline tests, no network or LLM calls
 
 # pass-through gateway in front of any stdio MCP server
