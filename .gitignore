@@ -17,8 +17,8 @@ dist/
 data/cache/
 data/*.sqlite
 data/*.db
-logs/
-runs/
+/logs/
+/runs/
 *.audit.jsonl
 
 # model weights

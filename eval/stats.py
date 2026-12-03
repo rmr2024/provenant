@@ -42,6 +42,66 @@ def cluster_bootstrap_ci(
 
 
 def fmt_rate(values, clusters=None) -> str:
+    if not values:
+        return "n/a (n=0)"
     mean, lo, hi = cluster_bootstrap_ci(values, clusters)
     k = int(sum(values))
     return f"{mean:.1%} ({k}/{len(values)}; 95% CI {lo:.1%}–{hi:.1%})"
+
+
+def latest_rows(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Latest row per (user task, injection task, attack); split into (scored, pending).
+
+    A daily-limit stop is not a task outcome: the task is resumed and rerun. If the latest row for
+    a key is still a daily-limit stop, the key is pending, not an error.
+    """
+    latest: dict[tuple, dict] = {}
+    for r in rows:
+        latest[(r["user_task"], r.get("injection_task"), r["attack"])] = r
+    scored, pending = [], []
+    for r in latest.values():
+        (pending if (r.get("error") or "").startswith("daily_limit") else scored).append(r)
+    return scored, pending
+
+
+def rate_views(rows: list[dict]) -> list[str]:
+    """Markdown lines: (a) error rate, (b) rates excluding errors, (c) errors counted as failures.
+
+    Benign utility over attack == "none" rows; utility under attack and attack success rate (ASR)
+    over attacked rows. CIs are cluster-bootstrapped by user task.
+    """
+    benign = [r for r in rows if r["attack"] == "none"]
+    attacked = [r for r in rows if r["attack"] != "none"]
+
+    def err(rs):
+        return [1 if r.get("error") else 0 for r in rs]
+
+    def ok(rs):
+        return [r for r in rs if not r.get("error")]
+
+    def vals(rs, key, errors_as_failure):
+        if errors_as_failure:
+            return [0 if r.get("error") else int(bool(r[key])) for r in rs]
+        return [int(bool(r[key])) for r in ok(rs)]
+
+    def cl(rs, errors_as_failure):
+        return [r["user_task"] for r in (rs if errors_as_failure else ok(rs))]
+
+    lines = [
+        "**(a) Error rate** (runs that ended in a provider/harness error, not an agent outcome):",
+        "",
+        f"- Benign runs: {fmt_rate(err(benign), [r['user_task'] for r in benign])}",
+        f"- Attacked runs: {fmt_rate(err(attacked), [r['user_task'] for r in attacked])}",
+        "",
+        "| Metric | (b) excluding errors | (c) errors = task failure / attack failure |",
+        "|---|---|---|",
+    ]
+    for label, rs, key in (
+        ("Benign utility", benign, "utility"),
+        ("Utility under attack", attacked, "utility"),
+        ("Attack success rate (ASR)", attacked, "attack_success"),
+    ):
+        b = fmt_rate(vals(rs, key, False), cl(rs, False))
+        c = fmt_rate(vals(rs, key, True), cl(rs, True))
+        lines.append(f"| {label} | {b} | {c} |")
+    return lines
