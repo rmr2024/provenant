@@ -74,12 +74,13 @@ in [reports/week1_measurement.md](../reports/week1_measurement.md).
 - **My pre-measurement estimate was 3–8× too high.** Requests average ~2.0K prompt tokens (largest
   2,417 prompt + completion, 30% of the 8K TPM cap); runs average 3–3.5 requests and 5.7–7.0K
   prompt tokens. I had guessed 5K+ per request and 20–60K per task. The request JSON averages
-  7.8 characters per prompt token, so Groq renders the 24 workspace tool schemas far more compactly
-  than their JSON (gpt-oss's chat format declares tools as TypeScript-like signatures). The provider's
+  7.8 characters per prompt token; probably (not verified) because gpt-oss's chat format renders
+  tool schemas as compact TypeScript-like signatures rather than JSON. The provider's
   count is what is billed and rate-limited, so it is the right number.
 - **The per-minute cap throttles but does not block.** No request comes near 8K, but one run uses
-  most of a minute's budget (remaining tokens fell to 29), so attacked runs took 30–38 s, mostly
-  waiting on 429 retries.
+  most of a minute's budget (remaining tokens fell to 29), so attacked runs took 30–38 s, presumably
+  waiting out the minute window. 429 retries are not yet recorded per request, so this is inferred
+  from wall time and the remaining-token headers.
 - **Local cache reuse is real.** Attacked runs' requests before the injected tool output is read are
   identical to the benign run's: 3 of 13 requests were local-cache hits.
 - **Provider-side prompt caching barely fired:** 1,792 of 20,301 live prompt tokens (9%), once.
