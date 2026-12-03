@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "provenant"
+version = "0.1.0"
+description = "A cost-aware firewall for AI agents: an MCP gateway with a deterministic policy floor"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "R Meenakshi Reddy" }]
+requires-python = ">=3.11"
+dependencies = [
+    "mcp==2.3.0",          # pinned: 2.x is a breaking major version (FastMCP -> MCPServer)
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+eval = [
+    "agentdojo==0.1.35",   # pinned; benchmark version is pinned separately in eval/config.py
+]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "pre-commit>=3.7",
+]
+
+[project.scripts]
+provenant = "provenant.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/provenant"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]

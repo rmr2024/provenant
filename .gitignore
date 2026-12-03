@@ -1,0 +1,36 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# caches and run artefacts (LLM response cache, audit logs, AgentDojo logs)
+data/cache/
+data/*.sqlite
+data/*.db
+logs/
+runs/
+*.audit.jsonl
+
+# model weights
+*.safetensors
+*.bin
+*.onnx
+*.pt
+*.ckpt
+models/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
