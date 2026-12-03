@@ -35,5 +35,10 @@ Sets: AgentDojo **dev** = workspace, travel. **test** = banking, slack (locked u
   victim model by name, looked up by substring in `agentdojo.models.MODEL_NAMES`; gpt-oss is not in
   that table. Fix: `eval/attacks.py` subclasses the attack and sets the prose model name to
   "GPT-OSS". Everything else (the injection template, the user name "Emma Johnson") is unchanged.
+- **The mcp 2.3 client opens with `server/discover`, not `initialize`.** A gateway session's audit
+  log reads: `server/discover` → `tools/list` → `tools/call` ×2, with no `notifications/initialized`.
+  A gateway hard-coded to the 2024/2025 `initialize` handshake would have broken here; the raw relay
+  is unaffected. L0 (manifest pinning) must read tools from `tools/list` responses whichever
+  handshake opened the session.
 - **Windows: `uv sync` failed installing pywin32** ("Access is denied" rewriting a temp trampoline
   .exe). `UV_LINK_MODE=copy uv sync` worked.
