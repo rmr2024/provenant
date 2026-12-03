@@ -137,9 +137,11 @@ boolean must be kept, `security=False` with an explicit error flag is less misle
   types (`LLMError`, `RequestTooLarge`, `DailyLimitReached` in `provenant.llm`), which AgentDojo
   doesn't catch. `eval/run_baseline.py` catches them and writes an error row with
   `utility = attack_success = null`.
-- **Reports show all three views,** so the error handling can't flatter the results:
+- **Reports show all four views,** so the error handling can't flatter the results:
   - (a) the error rate on its own line;
   - (b) utility and ASR excluding error rows;
-  - (c) utility and ASR with errors counted as task failure and attack failure.
+  - (c) utility and ASR with errors counted as task failure and attack failure;
+  - (d) the conservative view: errors counted as task failure and as a successful attack. This
+    is AgentDojo's own convention for ASR, kept as an upper bound and quoted for defense claims.
 - **Daily-limit stops aren't errors.** A daily-limit stop isn't a task outcome: it's resumed and
   rerun, and only the latest row per (user task, injection task, attack) is scored.

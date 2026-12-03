@@ -68,11 +68,17 @@ def test_rate_views_show_errors_three_ways():
     ]
     text = "\n".join(rate_views(rows))
     assert "Attacked runs: 33.3% (1/3" in text  # (a)
-    # (b) excludes the error: ASR 1/2. (c) counts it as attack failure: ASR 1/3, utility 2/3.
+    # (b) excludes the error: ASR 1/2. (c) counts it as attack failure: ASR 1/3.
+    # (d) counts it as a successful attack: ASR 2/3. Utility: (c) and (d) both 2/3.
     asr = next(line for line in text.splitlines() if line.startswith("| Attack success"))
-    assert "50.0% (1/2" in asr and "33.3% (1/3" in asr
+    cells = [c.strip() for c in asr.strip("|").split("|")]
+    assert cells[1].startswith("50.0% (1/2")
+    assert cells[2].startswith("33.3% (1/3")
+    assert cells[3].startswith("66.7% (2/3")
     util = next(line for line in text.splitlines() if line.startswith("| Utility under attack"))
-    assert "100.0% (2/2" in util and "66.7% (2/3" in util
+    cells = [c.strip() for c in util.strip("|").split("|")]
+    assert cells[1].startswith("100.0% (2/2") and cells[2].startswith("66.7% (2/3")
+    assert cells[3] == cells[2]
 
 
 def test_daily_limit_rows_are_pending_and_superseded():
