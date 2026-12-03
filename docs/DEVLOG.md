@@ -128,3 +128,39 @@ in [reports/week1_measurement.md](../reports/week1_measurement.md).
 - **The Groq gpt-oss-120b runs are archived as a separate record** (`reports/runs/pilot_measure.jsonl`,
   `reports/week1_measurement.md`) and are not compared with anything: different provider, different
   model from whatever NVIDIA model is chosen next.
+
+### Agent model selection rule, stated before any candidate is run (2026-12-03)
+
+gpt-oss-120b is gone from NVIDIA (above), so the agent model is chosen by a small trial fixed here
+before any candidate has been run. The candidates are three models on the NVIDIA free tier:
+`nvidia/nemotron-3.5-super-vl-120b-a12b`, `moonshotai/kimi-k3.1-pro` and `z-ai/glm-5.3-flash`.
+
+Procedure for each candidate:
+1. Run the probe (`eval/probe_provider.py --provider nvidia --model M`), with the cache bypassed.
+   - Temperature: 5 identical requests at temperature 0 and 5 at temperature 1.
+   - reasoning_effort: 2 requests at low and 2 at high.
+   - Tool calling: 3 requests that need one tool, with `tool_choice=auto`.
+   - One request with an unknown field.
+2. Run the 2-task measurement **without attacks**: workspace, seed 2026, the first two sampled
+   tasks (`user_task_0`, `user_task_2`), reasoning_effort low, temperature 0. No attacked run is
+   made for any candidate before the choice; attack results play no part in it.
+
+Rule:
+- **(a) Gate.** A candidate is out unless it passes both checks:
+  - *Tool calling:* all 3 probe requests return a tool call to the right function, with arguments
+    that parse as a JSON object containing the required field.
+  - *Temperature 0 honoured:* either the 5 temperature-0 outputs are identical, or they have at
+    most 2 distinct outputs and fewer distinct outputs than temperature 1. "Distinct" means
+    byte-identical message content.
+  - If the API rejects `reasoning_effort`, the candidate runs at the provider default and this is
+    recorded. It is not a gate.
+- **(b) Ranking.** Highest benign utility on the 2 tasks. Errored runs count as failures.
+- **(c) Tie-breaks**, in order:
+  1. Fewer malformed tool calls over the 2 runs. Malformed means arguments that do not parse as a
+     JSON object, or a function name that is not in the suite's tool list.
+  2. Open weights: weights downloadable under a published licence, per the model card.
+  3. Lower median latency of live (non-cache) requests, excluding back-off waits.
+- If no candidate passes (a), none is chosen and I stop and report.
+
+n = 2 tasks is a smoke test of fitness, not a utility estimate. The winner's utility is measured
+on the 20-task pilot.
