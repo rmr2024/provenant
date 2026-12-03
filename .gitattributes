@@ -1,0 +1,4 @@
+# LF everywhere: audit-log hashes and dataset hashes must not depend on the checkout OS.
+* text=auto eol=lf
+*.png binary
+*.sqlite binary
