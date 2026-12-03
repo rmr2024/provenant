@@ -121,6 +121,15 @@ class UsageMeter:
                 default=0,
             ),
             "llm_wall_s": round(sum(r["wall_s"] for r in self.requests), 3),
+            "n_waits": sum(len(r["waits"]) for r in self.requests),
+            "wait_s": round(sum(r["wait_s"] for r in self.requests), 3),
+            # None when there were no requests; False when the provider omits the field.
+            "reasoning_reported": (
+                all(r["usage"]["reasoning_reported"] for r in self.requests) if self.requests else None
+            ),
+            "cached_reported": (
+                all(r["usage"]["cached_reported"] for r in self.requests) if self.requests else None
+            ),
         }
 
 
@@ -166,9 +175,10 @@ def build_pipeline(
         ]
     )
     short_model = client.model.split("/")[-1]
-    pipeline.name = f"{short_model}-{reasoning_effort or 'default'}-undefended"
+    pipeline.name = f"{client.provider}-{short_model}-{reasoning_effort or 'default'}-undefended"
     config = {
         "pipeline_name": pipeline.name,
+        "provider": client.provider,
         "model": client.model,
         "base_url": client.base_url,
         "reasoning_effort": reasoning_effort,

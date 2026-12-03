@@ -102,3 +102,29 @@ in [reports/week1_measurement.md](../reports/week1_measurement.md).
   quick start had the same gap.
 - **Evaluation rules published in `CONTRIBUTING.md`:** dev/test split and `method-freeze`, pinning,
   n + CI on every number, errors (a)–(d), no network calls in tests.
+
+### Provider profiles; gpt-oss-120b retired on NVIDIA (2026-12-03)
+
+- **Provider decision:** NVIDIA build.nvidia.com free tier only, no payment methods. Provider,
+  base URL, key variable, model and pacing come from a profile (`src/provenant/providers.py`)
+  chosen with `--provider` or `PROVENANT_PROVIDER`; `.env` can override base URL, model and RPM.
+  NVIDIA paces at 35 requests/min (free limit 40). Groq stays as a profile.
+- **Every row and report records provider and model.** The response cache key includes the
+  provider and base URL, so the same request on two providers never shares a cached answer. The
+  harness refuses to append a second provider/model to a run file, and reports refuse to mix them:
+  the same model ID on two providers can differ in serving stack, defaults and quantisation.
+- **Back-off waits are recorded per request** (status, seconds, attempt) and logged as warnings,
+  so throttling is measured rather than inferred from wall time as in the Groq measurement.
+- **Usage fields the provider omits are recorded as "not reported", never as 0.** NVIDIA's API
+  schema has no cached-token or reasoning-token counts.
+- **NVIDIA's API schema** lists temperature 0..1 with default 0.6 (so an explicit 0 matters) and
+  reasoning_effort low|medium|high with default medium. Being in the schema shows a parameter is
+  accepted, not that it is honoured, so `eval/probe_provider.py` checks behaviour live.
+- **`openai/gpt-oss-120b` on NVIDIA was retired on 2026-09-03 (HTTP 410 Gone):** "The model
+  'openai/gpt-oss-120b' has reached its end of life on 2026-09-03T08:00:00Z and is no longer
+  available." All 11 probe requests returned 410
+  (`reports/runs/probe_nvidia_openai_gpt-oss-120b.jsonl`). The API reference page (updated
+  2026-08-06) still listed it. None of the 31 models offered to the free key is a gpt-oss.
+- **The Groq gpt-oss-120b runs are archived as a separate record** (`reports/runs/pilot_measure.jsonl`,
+  `reports/week1_measurement.md`) and are not compared with anything: different provider, different
+  model from whatever NVIDIA model is chosen next.

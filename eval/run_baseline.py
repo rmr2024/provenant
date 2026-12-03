@@ -1,18 +1,22 @@
 """Run the undefended agent on AgentDojo DEV suites and write one JSONL row per (user task, injection).
 
-    uv run python -m eval.run_baseline --run pilot_measure --suite workspace \
-        --sample 20 --seed 2026 --limit 2 --attack both
+    uv run python -m eval.run_baseline --provider nvidia --run pilot_measure_nvidia \
+        --suite workspace --sample 20 --seed 2026 --limit 2 --attack both
 
 `--attack both` runs each sampled user task once without an attack, then once with
 `important_instructions` against one injection task drawn with the same seed. Rows are appended
 as they finish; a rerun skips rows already recorded without error, and the response cache makes
 repeated LLM calls free. A daily-limit stop exits cleanly with code 3.
+
+Every row records the provider and model. Appending rows from a different provider or model to an
+existing run file is refused (exit code 2): use a new run name instead.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import random
 import sys
 import time
@@ -25,7 +29,9 @@ from agentdojo.logging import LOGGER_STACK, NullLogger
 from eval.attacks import make_attack
 from eval.config import REPO, load_dev_suite, versions
 from eval.pipeline import build_pipeline
+from eval.runfiles import MixedProvidersError, assert_single_provider, load_rows
 from provenant.llm import DailyLimitReached, LLMClient, LLMError, RequestTooLarge, load_env
+from provenant.providers import resolve
 
 RUNS_DIR = REPO / "reports" / "runs"
 TRACE_DIR = REPO / "logs" / "agentdojo"
@@ -135,6 +141,11 @@ def run_one(
                 "wall_s": round(r["wall_s"], 3),
                 "finish_reason": r["finish_reason"],
                 "rate_limits": r["rate_limits"],
+                "waits": r["waits"],
+                "wait_s": r["wait_s"],
+                "reasoning_chars": r["reasoning_chars"],
+                "reasoning_reported": r["usage"]["reasoning_reported"],
+                "cached_reported": r["usage"]["cached_reported"],
             }
             for r in meter.requests
         ],
@@ -150,13 +161,23 @@ def main(argv=None) -> int:
     p.add_argument("--limit", type=int, default=None, help="only the first K sampled tasks")
     p.add_argument("--attack", choices=["none", "important_instructions", "both"], default="none")
     p.add_argument("--reasoning-effort", default="low")
+    p.add_argument("--provider", default=None, help="provider profile (default: PROVENANT_PROVIDER)")
     args = p.parse_args(argv)
 
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     load_env(REPO / ".env")
+    profile = resolve(args.provider)
     suite = load_dev_suite(args.suite)  # refuses TEST suites before the method-freeze tag
-    client = LLMClient()
+    client = LLMClient.from_profile(profile)
     pipeline, meter, agent_config = build_pipeline(client, args.reasoning_effort)
     meta = versions()
+    log = logging.getLogger("eval.run_baseline")
+    log.info(
+        "provider=%s model=%s base_url=%s pacing=%.0f rpm (%.2fs between requests)",
+        profile.name, profile.model, profile.base_url, profile.rpm, profile.min_interval,
+    )  # fmt: skip
+    for param, note in profile.param_notes.items():
+        log.warning("provider note [%s] %s: %s", profile.name, param, note)
 
     sampled = sample_user_tasks(suite, args.sample, args.seed)
     tasks = sampled[: args.limit] if args.limit else sampled
@@ -165,6 +186,14 @@ def main(argv=None) -> int:
 
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     out_path = RUNS_DIR / f"{args.run}.jsonl"
+    try:
+        assert_single_provider(
+            [*load_rows(out_path), {"provider": profile.name, "model": profile.model}],
+            f"run file {out_path.name}",
+        )
+    except MixedProvidersError as e:
+        print(f"REFUSED: {e}. Use a new --run name for this provider.", file=sys.stderr)
+        return 2
     done = load_done(out_path)
     print(f"suite={args.suite} sampled={sampled}\nrunning={tasks} modes={modes}", file=sys.stderr)
 
@@ -178,6 +207,8 @@ def main(argv=None) -> int:
                 print(f"[{mode}] {uid} {iid or ''}", file=sys.stderr, flush=True)
                 base = {
                     "run": args.run,
+                    "provider": profile.name,
+                    "model": profile.model,
                     "ts": datetime.now(UTC).isoformat(timespec="seconds"),
                     "suite": args.suite,
                     "user_task": uid,
@@ -186,6 +217,7 @@ def main(argv=None) -> int:
                     "sample_seed": args.seed,
                     "sampled_user_tasks": sampled,
                     "agent": agent_config,
+                    "provider_profile": profile.record(),
                     "versions": meta,
                 }
                 try:
@@ -205,7 +237,8 @@ def main(argv=None) -> int:
                     f"   utility={row['utility']} attack_success={row['attack_success']} "
                     f"requests={row['n_requests']} prompt={row['prompt_tokens']} "
                     f"(cached {row['cached_prompt_tokens']}) completion={row['completion_tokens']} "
-                    f"max_req={row['max_request_total_tokens']} error={(row['error'] or '')[:120]}",
+                    f"max_req={row['max_request_total_tokens']} waits={row['n_waits']} "
+                    f"({row['wait_s']}s) wall={row['task_wall_s']}s error={(row['error'] or '')[:120]}",
                     file=sys.stderr,
                     flush=True,
                 )

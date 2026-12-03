@@ -1,4 +1,7 @@
-from eval.measure_report import FreeTier, Prices, build_report, full_dev_runs
+import pytest
+
+from eval.measure_report import Prices, build_report, full_dev_runs
+from eval.runfiles import MixedProvidersError
 from eval.stats import latest_rows, rate_views
 
 
@@ -33,6 +36,8 @@ def _row(attack, reqs, utility=True, success=None, user="user_task_1", error=Non
             (r["prompt_tokens"] + r["completion_tokens"] for r in requests), default=0
         ),
         "requests": requests,
+        "provider": "groq",
+        "model": "m",
         "agent": {"model": "m", "reasoning_effort": "low", "temperature": 0, "pipeline_name": "p"},
         "versions": {"agentdojo": "0.1.35", "benchmark_version": "v1.2.2"},
     }
@@ -53,8 +58,8 @@ def test_report_flags_requests_over_cap_and_local_cache():
         _row("none", [(5000, 100, 0, False), (6000, 200, 4096, False)]),
         _row("important_instructions", [(5000, 100, 0, True), (9000, 300, 4096, False)], success=True),
     ]
-    text = build_report(rows, Prices(), FreeTier(), "t")
-    assert "9,300 tokens" in text and "Requests over the cap: 1/4" in text
+    text = build_report(rows, "t")
+    assert "9,300 tokens" in text and "requests over it: 1/4" in text
     assert "4 processed, 3 sent to the provider (1 served from the local response cache)" in text
     assert "760" in text  # 60 + 700 runs
 
@@ -88,3 +93,19 @@ def test_daily_limit_rows_are_pending_and_superseded():
     assert scored == [] and pending == [stopped]
     scored, pending = latest_rows([stopped, done])
     assert scored == [done] and pending == []
+
+
+def test_report_refuses_mixed_providers():
+    a = _row("none", [(1, 1, 0, False)])
+    b = {**_row("none", [(1, 1, 0, False)], user="user_task_9"), "provider": "nvidia"}
+    with pytest.raises(MixedProvidersError):
+        build_report([a, b], "t")
+
+
+def test_unreported_usage_fields_say_so():
+    r = _row("none", [(100, 10, 0, False)])
+    r = {**r, "provider": "nvidia"}
+    for q in r["requests"]:
+        q["cached_reported"] = q["reasoning_reported"] = False
+    text = build_report([r], "t")
+    assert "not reported" in text and "Cost: $0" in text
