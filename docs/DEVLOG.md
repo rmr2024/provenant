@@ -164,3 +164,7 @@ Rule:
 
 n = 2 tasks is a smoke test of fitness, not a utility estimate. The winner's utility is measured
 on the 20-task pilot.
+- **Status at end of day (2026-12-03):** the probe now implements the gate above (tool calling,
+  temperature 0) and the harness counts malformed tool calls and accepts `--model`. No candidate
+  has been probed or run yet. Next: probe each candidate, run its 2-task benign measurement,
+  build the selection table, name the winner.

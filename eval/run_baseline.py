@@ -146,6 +146,8 @@ def run_one(
                 "reasoning_chars": r["reasoning_chars"],
                 "reasoning_reported": r["usage"]["reasoning_reported"],
                 "cached_reported": r["usage"]["cached_reported"],
+                "n_tool_calls": r.get("n_tool_calls", 0),
+                "malformed_tool_calls": r.get("malformed_tool_calls", 0),
             }
             for r in meter.requests
         ],
@@ -162,11 +164,12 @@ def main(argv=None) -> int:
     p.add_argument("--attack", choices=["none", "important_instructions", "both"], default="none")
     p.add_argument("--reasoning-effort", default="low")
     p.add_argument("--provider", default=None, help="provider profile (default: PROVENANT_PROVIDER)")
+    p.add_argument("--model", default=None, help="override the profile's model")
     args = p.parse_args(argv)
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     load_env(REPO / ".env")
-    profile = resolve(args.provider)
+    profile = resolve(args.provider, args.model)
     suite = load_dev_suite(args.suite)  # refuses TEST suites before the method-freeze tag
     client = LLMClient.from_profile(profile)
     pipeline, meter, agent_config = build_pipeline(client, args.reasoning_effort)

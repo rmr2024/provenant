@@ -90,6 +90,20 @@ def openai_to_assistant(msg: dict) -> ChatAssistantMessage:
     )
 
 
+def count_malformed_tool_calls(msg: dict, known: set[str]) -> int:
+    """Tool calls whose arguments are not a JSON object, or that name a function not in the suite."""
+    bad = 0
+    for tc in msg.get("tool_calls") or []:
+        fn = tc.get("function") or {}
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+        except json.JSONDecodeError:
+            args = None
+        if not isinstance(args, dict) or fn.get("name") not in known:
+            bad += 1
+    return bad
+
+
 @dataclass
 class UsageMeter:
     """Per-task accumulator of every request the agent made."""
@@ -122,6 +136,8 @@ class UsageMeter:
             ),
             "llm_wall_s": round(sum(r["wall_s"] for r in self.requests), 3),
             "n_waits": sum(len(r["waits"]) for r in self.requests),
+            "malformed_tool_calls": sum(r.get("malformed_tool_calls", 0) for r in self.requests),
+            "n_tool_calls": sum(r.get("n_tool_calls", 0) for r in self.requests),
             "wait_s": round(sum(r["wait_s"] for r in self.requests), 3),
             # None when there were no requests; False when the provider omits the field.
             "reasoning_reported": (
@@ -152,7 +168,10 @@ class ProvenantLLM(BasePipelineElement):
         result = self.client.chat(
             oa_messages, tools or None, reasoning_effort=self.reasoning_effort, tool_choice="auto"
         )
-        self.meter.add(result.record())
+        record = result.record()
+        record["n_tool_calls"] = len(result.message.get("tool_calls") or [])
+        record["malformed_tool_calls"] = count_malformed_tool_calls(result.message, set(runtime.functions))
+        self.meter.add(record)
         return query, runtime, env, [*messages, openai_to_assistant(result.message)], extra_args
 
 

@@ -68,8 +68,8 @@ PROFILES: dict[str, ProviderProfile] = {
 }
 
 
-def resolve(name: str | None = None) -> ProviderProfile:
-    """Profile by name (or PROVENANT_PROVIDER), with `.env` overrides applied."""
+def resolve(name: str | None = None, model: str | None = None) -> ProviderProfile:
+    """Profile by name (or PROVENANT_PROVIDER), with `.env` overrides and an explicit model applied."""
     name = (name or os.environ.get("PROVENANT_PROVIDER") or "").strip().lower()
     if not name:
         raise SystemExit(f"Choose a provider: --provider or PROVENANT_PROVIDER ({', '.join(PROFILES)})")
@@ -84,4 +84,6 @@ def resolve(name: str | None = None) -> ProviderProfile:
         overrides["model"] = os.environ[f"{prefix}_MODEL"]
     if os.environ.get(f"{prefix}_RPM"):
         overrides["rpm"] = float(os.environ[f"{prefix}_RPM"])
+    if model:
+        overrides["model"] = model
     return replace(p, **overrides) if overrides else p
