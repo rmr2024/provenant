@@ -47,3 +47,5 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
+# eval: seeded random is for sampling/bootstrap, not crypto; git is called with fixed args
+"eval/**" = ["S311", "S603", "S607"]

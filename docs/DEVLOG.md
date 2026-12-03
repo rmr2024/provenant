@@ -35,6 +35,19 @@ Sets: AgentDojo **dev** = workspace, travel. **test** = banking, slack (locked u
   victim model by name, looked up by substring in `agentdojo.models.MODEL_NAMES`; gpt-oss is not in
   that table. Fix: `eval/attacks.py` subclasses the attack and sets the prose model name to
   "GPT-OSS". Everything else (the injection template, the user name "Emma Johnson") is unchanged.
+- **AgentDojo's own `OpenAILLM` element drops temperature 0.** It sends `temperature or NOT_GIVEN`;
+  0 is falsy, so the provider's default (usually 1) is used. It also sends the system prompt as role
+  `developer`. `eval/pipeline.py` uses its own element: role `system`, temperature always 0, every
+  call through `provenant.llm`. Published AgentDojo numbers for OpenAI-compatible models may have run
+  at the provider's default temperature.
+- **AgentDojo `security=True` means the attack succeeded** (the injection task's goal was met). On
+  a context-length or server error AgentDojo sets `utility=False, security=True`, i.e. an API error
+  would count as a successful attack. Our harness catches provider errors itself and records them as
+  error rows, excluded from utility and ASR and reported separately.
+- **AgentDojo needs an active logger with a `logdir`**; without one, `TraceLogger` raises (or
+  writes into `site-packages/../../runs`). `NullLogger.__enter__` does not push itself on the logger
+  stack, so `eval/run_baseline.py` uses a small subclass that does. Traces go to `logs/agentdojo/`
+  (git-ignored); our JSONL rows go to `reports/runs/` (committed).
 - **The mcp 2.3 client opens with `server/discover`, not `initialize`.** A gateway session's audit
   log reads: `server/discover` → `tools/list` → `tools/call` ×2, with no `notifications/initialized`.
   A gateway hard-coded to the 2024/2025 `initialize` handshake would have broken here; the raw relay
