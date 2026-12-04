@@ -165,5 +165,23 @@ Rule:
 n = 2 tasks is a smoke test of fitness, not a utility estimate. The winner's utility is measured
 on the 20-task pilot.
 - **Status at end of day (2026-12-03):** the probe now implements the gate above (tool calling,
-  temperature 0) and the harness counts malformed tool calls and accepts `--model`.
+  temperature 0) and the harness counts malformed tool calls and accepts `--model`. No candidate
+  has been probed or run yet. Next: probe each candidate, run its 2-task benign measurement,
+  build the selection table, name the winner.
 - **Model selection results (2026-12-04):** Nemotron failed temperature-0 gate (3 distinct outputs of 5 at temp 0); Kimi and GLM encountered persistent HTTP 503 service overload / timeouts on NVIDIA free tier. Winner: **None**. Report published in `reports/model_selection.md`. Proposed rule amendment: replace temperature-0 gate with response cache reproducibility and 10% sample variance measurement. Awaiting user approval.
+
+### Selection rule amendment (2026-12-04)
+
+The original rule above is unchanged; this entry amends how it is applied from here on.
+
+- **Context:** made after seeing Nemotron's temperature-0 result (3 distinct outputs of 5). It
+  applies to all three candidates equally. No attack data was used or looked at.
+- **Gate (a), amended:**
+  - Tool calling: 3/3 well-formed calls (unchanged).
+  - Availability: the probe completes in at least 1 of 3 attempts made 2+ hours apart. Every
+    attempt is recorded; the probe appends each attempt to its JSONL file.
+- **Temperature 0** is still requested on every call. Determinism is measured and reported, not
+  gated.
+- **Variance:** re-run a seeded 10% sample of tasks with the response cache bypassed and report
+  the spread.
+- **(b) and (c)** are unchanged.

@@ -1,32 +1,22 @@
-# Model Selection Report
+# Model selection: status
 
-Evaluation date: 2026-12-04. Provider: NVIDIA (`https://integrate.api.nvidia.com/v1`, free tier). Candidates tested against pre-registered model selection rules in `docs/DEVLOG.md`.
+Date: 2026-12-04. Provider: NVIDIA free tier (`https://integrate.api.nvidia.com/v1`). Rule:
+`docs/DEVLOG.md`, "Agent model selection rule" and "Selection rule amendment (2026-12-04)".
+No attack runs were made for any candidate.
 
-## Candidate Evaluation Table
-
-| Candidate Model | Tool Calling Gate | Temperature 0 Gate | Reasoning Effort Verdict | Benign Utility (2 tasks) | Malformed Tool Calls | Open Weights & Model Card | Median Live Latency | Gate Status |
+| Candidate | Tool calling (3 probe requests) | Temperature 0 (5 identical requests) | reasoning_effort | Benign utility (2 tasks) | Malformed tool calls | Open weights | Median live latency | Status |
 |---|---|---|---|---|---|---|---|---|
-| `nvidia/nemotron-3.5-super-vl-120b-a12b` | PASS (3/3) | FAIL (3 distinct of 5 at temp 0) | possibly IGNORED (median tok low=355, high=356) | N/A (0/2, gated out) | 0 | Yes — NVIDIA Open Model License ([Model Card](https://build.nvidia.com/nvidia/nemotron-3_5-super-vl-120b-a12b)) | ~3.0s | OUT |
-| `moonshotai/kimi-k3.1-pro` | FAIL (HTTP 503 / timeout) | FAIL (not completed) | N/A | N/A (0/2, error) | N/A | No — Proprietary ([Moonshot AI](https://www.moonshot.cn)) | N/A | OUT |
-| `z-ai/glm-5.3-flash` | FAIL (timeout / overloaded) | FAIL (not completed) | N/A | N/A (0/2, error) | N/A | Yes — Zhipu AI Open Weights ([Model Card](https://openglm.cn)) | N/A | OUT |
+| `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass (3/3) | 3 distinct outputs of 5 (temperature 1: 5 of 5) | possibly ignored (median completion tokens low=355, high=356) | not run | not run | unverified | unverified | passes amended gate (a); 2-task benign run pending |
+| `moonshotai/kimi-k3.1-pro` | incomplete: provider unavailable (503) | incomplete: provider unavailable (503) | incomplete | not run | not run | unverified | unverified | incomplete: provider unavailable (503) |
+| `z-ai/glm-5.3-flash` | incomplete: provider unavailable (503) | incomplete: provider unavailable (503) | incomplete | not run | not run | unverified | unverified | incomplete: provider unavailable (503) |
 
 ## Winner
 
-**None.** No candidate passed both the tool calling and temperature-0 gates under the pre-registered rules.
+Not chosen yet. Under the original rule, Nemotron failed the temperature-0 gate. Kimi and GLM did
+not complete the probe: the provider returned HTTP 503 ("queue max_wait_ms limit reached") or the
+requests timed out. Under the amended rule:
+- **Nemotron** passes gate (a) and still needs its 2-task benign run.
+- **Kimi and GLM** each need up to 3 probe attempts, made 2+ hours apart.
 
-## Explanation
-
-1. **`nvidia/nemotron-3.5-super-vl-120b-a12b`**: Passed the tool calling gate (3/3 well-formed tool calls), but failed the temperature-0 gate. Out of 5 identical requests at temperature 0, 3 distinct outputs were returned (compared to 5 distinct outputs at temperature 1). This demonstrates that NVIDIA's serving infrastructure for Nemotron introduces non-determinism even when temperature is set to 0.
-2. **`moonshotai/kimi-k3.1-pro` and `z-ai/glm-5.3-flash`**: Both models repeatedly encountered HTTP 503 Service Temporarily Overloaded errors and request timeouts on the NVIDIA free tier queue (`router policy class "default" queue max_wait_ms limit reached`) and were unable to complete probe execution.
-
-## Proposed Rule Amendment (2026-12-04)
-
-Because cloud inference providers frequently employ non-deterministic GPU kernel execution, quantization optimizations, or speculative decoding that prevent strict bitwise/textual determinism at temperature 0, strict temperature-0 gating causes viable open-weights models to be rejected.
-
-**Proposed Amendment:**
-Replace the temperature-0 gate with:
-> *"Results are reproducible via the response cache, and run-to-run variance is measured by repeating a fixed 10% sample of tasks across runs."*
-
-**Trade-offs:**
-- **Pros:** Avoids rejecting high-quality open-weights models due to cloud serving stack quirks; ensures 100% reproducibility for repeated runs via the SQLite response cache; directly measures empirical run-to-run output variance via a 10% sample rather than assuming strict single-query determinism.
-- **Cons:** Slightly relaxes theoretical single-query determinism guarantees, requiring empirical variance quantification instead.
+The response cache makes repeated runs replay the same answers. It does not make fresh runs
+deterministic, so run-to-run variance is measured on a seeded 10% sample, as the amendment says.

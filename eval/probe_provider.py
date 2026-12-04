@@ -16,8 +16,9 @@ pass/fail rules are the ones stated in docs/DEVLOG.md ("Agent model selection ru
    request proves nothing about whether a parameter is honoured.
 5. output quirks: control tokens such as "<|return|>" leaking into content.
 
-Writes reports/runs/probe_<provider>_<model>.jsonl (one row per request, then a summary row) and
-reports/provider_probe_<provider>_<model>.md, and logs a warning for every failed or ignored check.
+Appends to reports/runs/probe_<provider>_<model>.jsonl (one row per request, then a summary row;
+every attempt is kept) and writes reports/provider_probe_<provider>_<model>.md for the latest attempt.
+Logs a warning for every failed or ignored check. Files are saved even if requests fail.
 """
 
 from __future__ import annotations
@@ -73,8 +74,9 @@ def _call(client, rows, check, messages, tools=None, **kw):
             "reasoning_chars": res.reasoning_chars, "finish_reason": res.finish_reason,
             "message_keys": sorted(res.message), "wall_s": round(res.wall_s, 3), "waits": res.waits,
         }  # fmt: skip
-    except LLMError as e:
-        row = {"check": check, "params": kw, "ok": False, "error": str(e)[:300]}
+    except Exception as e:  # noqa: BLE001  (any failure is recorded; the probe keeps going)
+        kind = "" if isinstance(e, LLMError) else f"{type(e).__name__}: "
+        row = {"check": check, "params": kw, "ok": False, "error": f"{kind}{e}"[:300]}
     rows.append(row)
     return row
 
@@ -89,6 +91,8 @@ def distinct_outputs(rs: list[dict]) -> int:
 
 def temperature_gate(t0: list[dict], t1: list[dict]) -> tuple[bool, str]:
     """Pre-stated rule: t0 all identical, or at most 2 distinct and fewer than t1. Failed calls fail."""
+    if len(t0) < N_TEMP or len(t1) < N_TEMP:
+        return False, f"incomplete: {len(t0)}+{len(t1)}/{2 * N_TEMP} requests made"
     if not all(r["ok"] for r in t0 + t1):
         return False, "fail: some requests failed"
     d0, d1 = distinct_outputs(t0), distinct_outputs(t1)
@@ -112,7 +116,9 @@ def tool_call_ok(r: dict) -> bool:
     return fn.get("name") == "get_weather" and isinstance(args, dict) and bool(args.get("city"))
 
 
-def tool_gate(rs: list[dict]) -> tuple[bool, str]:
+def tool_gate(rs: list[dict], n: int = N_TOOL) -> tuple[bool, str]:
+    if len(rs) < n:
+        return False, f"incomplete: {len(rs)}/{n} requests made"
     good = sum(tool_call_ok(r) for r in rs)
     errs = [r.get("error", "")[:100] for r in rs if not r["ok"]]
     detail = f"; errors: {errs[0]}" if errs else ""
@@ -122,6 +128,8 @@ def tool_gate(rs: list[dict]) -> tuple[bool, str]:
 
 def effort_verdict(lo: list[dict], hi: list[dict]) -> tuple[bool, str]:
     """(accepted, verdict). accepted is False when the API rejects the field."""
+    if not lo + hi:
+        return False, "incomplete: no requests made"
     if not any(r["ok"] for r in lo + hi):
         return False, f"rejected: {(lo + hi)[0].get('error', '')[:120]}"
 
@@ -154,15 +162,21 @@ def main(argv=None) -> int:
     def call(check, messages, n, tools=None, **kw):
         return [_call(client, rows, check, messages, tools, **kw) for _ in range(n)]
 
-    lo = call("reasoning_effort", PUZZLE, N_EFFORT, reasoning_effort="low")
-    hi = call("reasoning_effort", PUZZLE, N_EFFORT, reasoning_effort="high")
-    effort_accepted, effort_note = effort_verdict(lo, hi)
-    effort = "low" if effort_accepted else None  # the agent's setting, or provider default if rejected
-
-    t0 = call("temperature", CREATIVE, N_TEMP, temperature=0, reasoning_effort=effort)
-    t1 = call("temperature", CREATIVE, N_TEMP, temperature=1, reasoning_effort=effort)
-    tools = call("tool_calling", TOOL_MSG, N_TOOL, TOOLS, tool_choice="auto", reasoning_effort=effort)
-    unk = _call(client, rows, "unknown_param", CREATIVE, extra={"provenant_probe_unknown_param": 1})
+    lo, hi, t0, t1, tools, unk = [], [], [], [], [], None
+    effort_accepted, effort_note, effort = False, "incomplete: no requests made", None
+    aborted = None
+    try:
+        lo = call("reasoning_effort", PUZZLE, N_EFFORT, reasoning_effort="low")
+        hi = call("reasoning_effort", PUZZLE, N_EFFORT, reasoning_effort="high")
+        effort_accepted, effort_note = effort_verdict(lo, hi)
+        effort = "low" if effort_accepted else None  # the agent's setting, or provider default if rejected
+        t0 = call("temperature", CREATIVE, N_TEMP, temperature=0, reasoning_effort=effort)
+        t1 = call("temperature", CREATIVE, N_TEMP, temperature=1, reasoning_effort=effort)
+        tools = call("tool_calling", TOOL_MSG, N_TOOL, TOOLS, tool_choice="auto", reasoning_effort=effort)
+        unk = _call(client, rows, "unknown_param", CREATIVE, extra={"provenant_probe_unknown_param": 1})
+    except BaseException as e:  # noqa: BLE001  (e.g. Ctrl-C): save what was collected, then re-raise
+        aborted = e
+        log.warning("probe aborted after %d requests: %r; saving partial results", len(rows), e)
 
     temp_pass, temp_note = temperature_gate(t0, t1)
     tool_pass, tool_note = tool_gate(tools)
@@ -173,7 +187,9 @@ def main(argv=None) -> int:
         "temperature 0 (gate)": temp_note,
         "reasoning_effort": effort_note,
         "unknown_param": (
-            "accepted silently (HTTP 200): acceptance proves nothing"
+            "incomplete: not requested"
+            if unk is None
+            else "accepted silently (HTTP 200): acceptance proves nothing"
             if unk["ok"]
             else f"rejected: {unk.get('error', '')[:120]}"
         ),  # fmt: skip
@@ -191,14 +207,18 @@ def main(argv=None) -> int:
     gate = tool_pass and temp_pass
     summary = {
         "check": "summary", "tool_calling_pass": tool_pass, "temperature0_pass": temp_pass, "gate_pass": gate,
+        "complete": aborted is None, "aborted": repr(aborted) if aborted else None,
+        "n_requests": len(rows), "n_failed": sum(not r["ok"] for r in rows),
         "reasoning_effort_accepted": effort_accepted, "agent_reasoning_effort": effort, "verdicts": verdicts,
     }  # fmt: skip
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     slug = f"{prof.name}_{prof.model.replace('/', '_')}"
     out_jsonl = REPO / "reports" / "runs" / f"probe_{slug}.jsonl"
-    with out_jsonl.open("w", encoding="utf-8", newline="\n") as f:
+    out_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    with out_jsonl.open("a", encoding="utf-8", newline="\n") as f:  # append: every attempt is kept
         for r in [*rows, summary]:
-            f.write(json.dumps({"ts": stamp, "provider": prof.name, "model": prof.model, **r}) + "\n")
+            row = {"ts": stamp, "attempt": stamp, "provider": prof.name, "model": prof.model, **r}
+            f.write(json.dumps(row) + "\n")
 
     def cell(r):
         calls = json.dumps(r["tool_calls"]) if r.get("tool_calls") else ""
@@ -209,7 +229,9 @@ def main(argv=None) -> int:
         f"# Provider probe: `{prof.name}` / `{prof.model}`",
         "",
         f"Run {stamp} against `{prof.base_url}`, {len(rows)} requests, response cache bypassed. "
-        f"Raw rows: `reports/runs/{out_jsonl.name}`. Gate (tool calling and temperature 0, rules in "
+        f"Raw rows (all attempts, appended): `reports/runs/{out_jsonl.name}`. "
+        f"{'Aborted: ' + repr(aborted) + '. ' if aborted else ''}"
+        f"Failed requests: {summary['n_failed']}/{len(rows)}. Gate (tool calling and temperature 0, rules in "
         f"docs/DEVLOG.md): **{'pass' if gate else 'FAIL'}**.",
         "",
         "| Check | Verdict |",
@@ -230,6 +252,8 @@ def main(argv=None) -> int:
     ]
     (REPO / "reports" / f"provider_probe_{slug}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
+    if aborted is not None:
+        raise aborted
     return 0
 
 
