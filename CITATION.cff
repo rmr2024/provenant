@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use Provenant, please cite it as below."
+title: "Provenant: a cost-aware firewall for AI agents"
+type: software
+authors:
+  - family-names: "Reddy"
+    given-names: "R Meenakshi"
+repository-code: "https://github.com/rmr2024/provenant"
+url: "https://github.com/rmr2024/provenant"
+license-url: "https://github.com/rmr2024/provenant/blob/main/LICENSE"

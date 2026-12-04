@@ -48,4 +48,10 @@ surprises are in [`docs/DEVLOG.md`](docs/DEVLOG.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+Free for individuals, research, non-profits and small businesses: use Provenant under the
+PolyForm Noncommercial License 1.0.0 or the PolyForm Small Business License 1.0.0, at your option
+(see [LICENSE](LICENSE)). Larger organisations need a commercial licence: see
+[COMMERCIAL.md](COMMERCIAL.md). Third-party code: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Commits before this licence change were released under the MIT License; that grant still applies
+to those versions.

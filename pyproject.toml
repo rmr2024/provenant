@@ -7,7 +7,8 @@ name = "provenant"
 version = "0.1.0"
 description = "A cost-aware firewall for AI agents: an MCP gateway with a deterministic policy floor"
 readme = "README.md"
-license = "MIT"
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0 OR LicenseRef-PolyForm-Small-Business-1.0.0"
+license-files = ["LICENSE", "LICENSE-NONCOMMERCIAL.md", "LICENSE-SMALL-BUSINESS.md"]
 authors = [{ name = "R Meenakshi Reddy" }]
 requires-python = ">=3.11"
 dependencies = [

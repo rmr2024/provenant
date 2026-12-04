@@ -3,6 +3,11 @@
 Provenant makes security claims, so how numbers are produced matters as much as the code. These
 rules apply to every change and every experiment. Changes that break them are not merged.
 
+## Contributor Licence Agreement
+
+Every contribution requires agreement to the [CLA](CLA.md): state "I agree to the Provenant CLA
+(CLA.md)." in the pull request description. Pull requests without it are not merged.
+
 ## Setup
 
 ```bash
