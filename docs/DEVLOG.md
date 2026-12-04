@@ -185,3 +185,13 @@ The original rule above is unchanged; this entry amends how it is applied from h
 - **Variance:** re-run a seeded 10% sample of tasks with the response cache bypassed and report
   the spread.
 - **(b) and (c)** are unchanged.
+
+### Correction (2026-12-04)
+
+Commit b5f33dc removed this sentence from the 2026-12-03 end-of-day status; restored here: "No
+candidate has been probed or run yet. Next: probe each candidate, run its 2-task benign
+measurement, build the selection table, name the winner." (Commit 99d1c12 also put it back in
+place inside that entry.)
+
+- **Amendment rationale (2026-12-04):** the selection rule amendment above was made because NVIDIA
+  serving is non-deterministic at temperature 0 (Nemotron: 3 distinct outputs of 5).

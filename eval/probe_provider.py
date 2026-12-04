@@ -81,6 +81,14 @@ def _call(client, rows, check, messages, tools=None, **kw):
     return row
 
 
+def count_attempts(path) -> int:
+    """Attempts already recorded in a probe file: one summary row per attempt."""
+    if not path.exists():
+        return 0
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return sum(json.loads(line).get("check") == "summary" for line in lines if line.strip())
+
+
 def _output_key(r: dict) -> str:
     return json.dumps([r.get("content"), r.get("tool_calls")], sort_keys=True)
 
@@ -214,10 +222,12 @@ def main(argv=None) -> int:
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     slug = f"{prof.name}_{prof.model.replace('/', '_')}"
     out_jsonl = REPO / "reports" / "runs" / f"probe_{slug}.jsonl"
+    attempt = count_attempts(out_jsonl) + 1
+    summary.update(attempt=attempt, attempt_utc=stamp)
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
     with out_jsonl.open("a", encoding="utf-8", newline="\n") as f:  # append: every attempt is kept
         for r in [*rows, summary]:
-            row = {"ts": stamp, "attempt": stamp, "provider": prof.name, "model": prof.model, **r}
+            row = {"ts": stamp, "attempt": attempt, "provider": prof.name, "model": prof.model, **r}
             f.write(json.dumps(row) + "\n")
 
     def cell(r):
@@ -228,7 +238,7 @@ def main(argv=None) -> int:
     md = [
         f"# Provider probe: `{prof.name}` / `{prof.model}`",
         "",
-        f"Run {stamp} against `{prof.base_url}`, {len(rows)} requests, response cache bypassed. "
+        f"Attempt {attempt}, {stamp}, against `{prof.base_url}`, {len(rows)} requests, cache bypassed. "
         f"Raw rows (all attempts, appended): `reports/runs/{out_jsonl.name}`. "
         f"{'Aborted: ' + repr(aborted) + '. ' if aborted else ''}"
         f"Failed requests: {summary['n_failed']}/{len(rows)}. Gate (tool calling and temperature 0, rules in "

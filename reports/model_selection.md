@@ -7,8 +7,8 @@ No attack runs were made for any candidate.
 | Candidate | Tool calling (3 probe requests) | Temperature 0 (5 identical requests) | reasoning_effort | Benign utility (2 tasks) | Malformed tool calls | Open weights | Median live latency | Status |
 |---|---|---|---|---|---|---|---|---|
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass (3/3) | 3 distinct outputs of 5 (temperature 1: 5 of 5) | possibly ignored (median completion tokens low=355, high=356) | not run | not run | unverified | unverified | passes amended gate (a); 2-task benign run pending |
-| `moonshotai/kimi-k3.1-pro` | incomplete: provider unavailable (503) | incomplete: provider unavailable (503) | incomplete | not run | not run | unverified | unverified | incomplete: provider unavailable (503) |
-| `z-ai/glm-5.3-flash` | incomplete: provider unavailable (503) | incomplete: provider unavailable (503) | incomplete | not run | not run | unverified | unverified | incomplete: provider unavailable (503) |
+| `moonshotai/kimi-k3.1-pro` | incomplete: provider unavailable (HTTP 503/timeout) | incomplete: provider unavailable (HTTP 503/timeout) | incomplete | not run | not run | unverified | unverified | incomplete: provider unavailable (HTTP 503/timeout) |
+| `z-ai/glm-5.3-flash` | incomplete: provider unavailable (HTTP 503/timeout) | incomplete: provider unavailable (HTTP 503/timeout) | incomplete | not run | not run | unverified | unverified | incomplete: provider unavailable (HTTP 503/timeout) |
 
 ## Winner
 
