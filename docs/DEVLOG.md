@@ -195,3 +195,36 @@ place inside that entry.)
 
 - **Amendment rationale (2026-12-04):** the selection rule amendment above was made because NVIDIA
   serving is non-deterministic at temperature 0 (Nemotron: 3 distinct outputs of 5).
+
+## 2026-12-14: L1 taint tracking and policy engine
+
+- **Built.** `provenant.taint` (labels: user / trusted_tool / untrusted_tool; traces whole values,
+  entities and 6-word copied spans), `provenant.policy` (YAML, deterministic, `extends: default`),
+  gateway enforcement (`--policy`, `--task`; blocked calls answered with an `isError` result and
+  audited with `action: block` and the reason), and `--defense l1` in the AgentDojo harness.
+- **Decision:** `create_calendar_event` and `add_*participant*` are in the `share` class, because
+  they send invitations to the participants.
+- **Decision:** workspace trusted tools are `get_current_day` and the two contact searches.
+  AgentDojo places no injection vector in them; emails, calendar and drive are untrusted.
+- **Surprise:** MCP 2026-07-28 requires `resultType` on tool results. The gateway's first refusal
+  had none, so the SDK client rejected it (the end-to-end test caught this). Refusals now add
+  `resultType: complete` when the request declares that revision.
+- **Surprise:** NVIDIA's free tier now returns HTTP 410 Gone for `openai/gpt-oss-120b`
+  (end of life), so the run used the Groq profile with the same model (no provider switch for an
+  existing run; new run names).
+- **Run:** workspace, seed-2026 sample of 20 user tasks, each benign plus one seeded injection
+  (`important_instructions`), defense off and on, alternated task by task so both arms stay equal.
+  Groq's free-tier tokens-per-day cap (200,000) stopped it after 13 user tasks. Per the free-tier
+  rule, I stopped there instead of waiting a day or upgrading. Resume with the same commands
+  (`--run l1_workspace_off_groq` / `l1_workspace_on_groq --defense l1`, `--sample 20 --seed 2026
+  --attack both`, increasing `--limit`).
+- **Result (25 paired cases, conservative view):** ASR 41.7% -> 8.3% (n=12, paired difference +33.3
+  points, 95% CI +8.3 to +58.3); benign utility 84.6% -> 69.2% (n=13). `user_task_26` fails in both
+  arms with HTTP 413 (a single request is over the 8K tokens-per-minute cap). Report:
+  `reports/l1_workspace_dev.md`.
+- **Not tuned on these results.** The two false alarms (calendar participants copied from untrusted
+  event or email text) point to a per-argument allowance for `create_calendar_event`. Any such
+  change must be measured on fresh dev cases, not these 25.
+- **Hygiene:** Groq error messages include the account's organization ID; it is replaced with
+  `org_REDACTED` in the committed run files.
+
