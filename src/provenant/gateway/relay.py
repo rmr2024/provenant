@@ -3,10 +3,14 @@
 The agent (MCP client) launches Provenant instead of the real tool server. Provenant launches the
 real server as a subprocess and relays newline-delimited JSON-RPC messages in both directions.
 
-Week 1 is pure pass-through: every message is forwarded as the *exact bytes* received. A parsed
-copy is used only for the audit log and for the interception hook later layers will use. Relaying
+Every forwarded message is relayed as the *exact bytes* received. A parsed copy is used only for
+the audit log and for the interceptor (the L1 policy engine, `provenant.gateway.policy`). Relaying
 raw messages, rather than re-serialising them through the SDK's typed models, means no field or
 protocol revision is ever dropped or rewritten by the gateway itself.
+
+An interceptor may also *block* a message: the message is not forwarded, a reply is sent back to
+its sender instead (for a blocked tools/call, a tool result with isError), and the audit log
+records the block and its reason.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 
 import anyio
 from anyio.abc import Process
@@ -28,13 +33,26 @@ ReadLine = Callable[[], Awaitable[bytes]]  # returns b"" at EOF
 Write = Callable[[bytes], Awaitable[None]]
 
 
-class Interceptor:
-    """Hook for later layers (L0 manifest guard, L1 policy, L2 scan). Week 1: pass-through.
+@dataclass
+class Block:
+    """Interceptor verdict: do not forward; send `reply` (if any) back to the message's sender."""
 
-    Return the bytes to forward (normally `raw`, untouched), or None to drop the message.
+    reason: str
+    reply: bytes | None = None
+    details: dict = field(default_factory=dict)
+
+
+Verdict = bytes | Block | None
+
+
+class Interceptor:
+    """Hook for the security layers. The base class is pure pass-through.
+
+    Return the bytes to forward (normally `raw`, untouched), None to drop the message silently, or
+    a `Block` to refuse it and answer its sender.
     """
 
-    async def on_message(self, direction: str, raw: bytes, msg: dict | None) -> bytes | None:
+    async def on_message(self, direction: str, raw: bytes, msg: dict | None) -> Verdict:
         return raw
 
 
@@ -68,8 +86,10 @@ class Relay:
             return self._pending[requester].pop(json.dumps(msg.get("id")), None)
         return None
 
-    async def pump(self, direction: str, read_line: ReadLine, write: Write) -> None:
-        """Forward lines from `read_line` to `write` until EOF."""
+    async def pump(
+        self, direction: str, read_line: ReadLine, write: Write, reply: Write | None = None
+    ) -> None:
+        """Forward lines from `read_line` to `write` until EOF; `reply` answers blocked messages."""
         while True:
             raw = await read_line()
             if not raw:
@@ -81,11 +101,32 @@ class Relay:
             kind = classify(msg)
             method = self._method_for(direction, kind, msg)
             out = await self.interceptor.on_message(direction, raw, msg)
+            msg_id = msg.get("id") if isinstance(msg, dict) else None
+            if isinstance(out, Block):
+                self.audit.append(
+                    direction=direction,
+                    kind=kind,
+                    method=method,
+                    msg_id=msg_id,
+                    raw=raw,
+                    msg=msg,
+                    action="block",
+                    reason=out.reason,
+                    policy=out.details or None,
+                )
+                fields = {"direction": direction, "id": msg_id, **out.details, "reason": out.reason}
+                self.audit.event("policy_block", **fields)
+                if out.reply is not None and reply is not None:
+                    if kind == "request":
+                        # The reply answers this request: the response going back needs no label.
+                        self._pending[direction].pop(json.dumps(msg_id), None)
+                    await reply(out.reply)
+                continue
             self.audit.append(
                 direction=direction,
                 kind=kind,
                 method=method,
-                msg_id=msg.get("id") if isinstance(msg, dict) else None,
+                msg_id=msg_id,
                 raw=raw,
                 msg=msg,
                 action="forward" if out == raw else ("drop" if out is None else "modify"),
@@ -125,11 +166,11 @@ async def run_stdio_gateway(
         async with anyio.create_task_group() as tg:
 
             async def client_to_server() -> None:
-                await relay.pump(C2S, read_client, write_upstream)
+                await relay.pump(C2S, read_client, write_upstream, reply=write_client)
                 await process.stdin.aclose()  # client hung up: let the server exit
 
             async def server_to_client() -> None:
-                await relay.pump(S2C, up_out.readline, write_client)
+                await relay.pump(S2C, up_out.readline, write_client, reply=write_upstream)
                 tg.cancel_scope.cancel()  # server exited: nothing left to relay
 
             tg.start_soon(client_to_server)

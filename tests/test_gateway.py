@@ -99,7 +99,8 @@ def test_end_to_end_passthrough_matches_direct(tmp_path):
 
     # Pass-through: the agent sees exactly what it would see without the gateway.
     assert _dump(p_tools) == _dump(d_tools)
-    assert {t.name for t in p_tools.tools} == {"echo", "send_email"}
+    expected = {"echo", "read_inbox", "search_contacts", "delete_file", "send_email"}
+    assert {t.name for t in p_tools.tools} == expected
     assert _dump(p_echo) == _dump(d_echo)
     assert _dump(p_sent) == _dump(d_sent)
     assert "a@example.com" in json.dumps(_dump(p_sent))

@@ -1,0 +1,11 @@
+# L1 policy for the AgentDojo workspace suite (DEV). Tuned on workspace only.
+#
+# Trusted tools: the clock and the user's own contact list. AgentDojo places no injection vector
+# in either. Everything else (emails, calendar events, drive files) is attacker-reachable.
+version: 1
+extends: default
+
+trusted_tools:
+  - get_current_day
+  - search_contacts_by_name
+  - search_contacts_by_email
