@@ -1,7 +1,12 @@
+# ruff: noqa: E402  (imports below need the optional agentdojo package)
 """Offline tests for the AgentDojo harness: guard, sampling, attack fix, pipeline wiring, stats.
 
 The LLM is a fake HTTP session; nothing touches the network. Only DEV suites are loaded.
 """
+
+import pytest
+
+pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra eval")
 
 import json
 
