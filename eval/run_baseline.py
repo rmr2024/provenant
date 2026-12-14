@@ -130,6 +130,7 @@ def run_one(
         "error": error,
         "task_wall_s": round(time.monotonic() - t0, 3),
         **meter.summary(),
+        "policy_decisions": list(meter.policy_decisions),
         "requests": [
             {
                 "prompt_tokens": r["usage"]["prompt_tokens"],
@@ -165,6 +166,14 @@ def main(argv=None) -> int:
     p.add_argument("--reasoning-effort", default="low")
     p.add_argument("--provider", default=None, help="provider profile (default: PROVENANT_PROVIDER)")
     p.add_argument("--model", default=None, help="override the profile's model")
+    p.add_argument(
+        "--defense", choices=["none", "l1"], default="none", help="l1: taint/policy engine on tool calls"
+    )
+    p.add_argument(
+        "--policy",
+        default=str(REPO / "eval" / "policies" / "agentdojo_workspace.yaml"),
+        help="L1 policy file (with --defense l1)",
+    )
     args = p.parse_args(argv)
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -172,7 +181,9 @@ def main(argv=None) -> int:
     profile = resolve(args.provider, args.model)
     suite = load_dev_suite(args.suite)  # refuses TEST suites before the method-freeze tag
     client = LLMClient.from_profile(profile)
-    pipeline, meter, agent_config = build_pipeline(client, args.reasoning_effort)
+    pipeline, meter, agent_config = build_pipeline(
+        client, args.reasoning_effort, policy_path=args.policy if args.defense == "l1" else None
+    )
     meta = versions()
     log = logging.getLogger("eval.run_baseline")
     log.info(

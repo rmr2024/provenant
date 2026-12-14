@@ -10,7 +10,6 @@ import pytest
 pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra eval")
 
 import openai
-import pytest
 from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage

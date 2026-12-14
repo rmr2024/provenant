@@ -10,8 +10,6 @@ pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra e
 
 import json
 
-import pytest
-
 from eval import config
 from eval.attacks import make_attack
 from eval.pipeline import build_pipeline, message_to_openai, openai_to_assistant

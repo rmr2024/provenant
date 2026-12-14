@@ -7,8 +7,6 @@ pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra e
 
 import json
 
-import pytest
-
 from eval import run_baseline
 from eval.runfiles import MixedProvidersError, assert_single_provider, row_provider
 from provenant.llm import LLMClient, Usage
