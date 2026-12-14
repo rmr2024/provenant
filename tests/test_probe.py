@@ -1,4 +1,9 @@
+# ruff: noqa: E402  (imports below need the optional agentdojo package)
 """Pre-stated gate rules for agent model selection (docs/DEVLOG.md). Offline."""
+
+import pytest
+
+pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra eval")
 
 import json
 

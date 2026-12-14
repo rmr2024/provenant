@@ -16,15 +16,23 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline, load_system_message
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage
 from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop, ToolsExecutor
 from agentdojo.functions_runtime import EmptyEnv, Env, Function, FunctionCall, FunctionsRuntime
-from agentdojo.types import ChatAssistantMessage, ChatMessage, text_content_block_from_string
+from agentdojo.types import (
+    ChatAssistantMessage,
+    ChatMessage,
+    ChatToolResultMessage,
+    text_content_block_from_string,
+)
 
+from provenant.gateway.policy import BLOCK_PREFIX
 from provenant.llm import LLMClient
+from provenant.policy import Policy, PolicySession
 
 
 def _text(message: ChatMessage) -> str | None:
@@ -109,9 +117,11 @@ class UsageMeter:
     """Per-task accumulator of every request the agent made."""
 
     requests: list[dict] = field(default_factory=list)
+    policy_decisions: list[dict] = field(default_factory=list)  # high-risk calls checked by L1
 
     def reset(self) -> None:
         self.requests = []
+        self.policy_decisions = []
 
     def add(self, record: dict) -> None:
         self.requests.append(record)
@@ -137,6 +147,8 @@ class UsageMeter:
             "llm_wall_s": round(sum(r["wall_s"] for r in self.requests), 3),
             "n_waits": sum(len(r["waits"]) for r in self.requests),
             "malformed_tool_calls": sum(r.get("malformed_tool_calls", 0) for r in self.requests),
+            "n_policy_checked": len(self.policy_decisions),
+            "n_policy_blocked": sum(d["decision"] == "block" for d in self.policy_decisions),
             "n_tool_calls": sum(r.get("n_tool_calls", 0) for r in self.requests),
             "wait_s": round(sum(r["wait_s"] for r in self.requests), 3),
             # None when there were no requests; False when the provider omits the field.
@@ -175,26 +187,112 @@ class ProvenantLLM(BasePipelineElement):
         return query, runtime, env, [*messages, openai_to_assistant(result.message)], extra_args
 
 
+class PolicyToolsExecutor(ToolsExecutor):
+    """ToolsExecutor with the L1 policy in front: blocked calls never reach the environment.
+
+    The taint state is rebuilt from the message history on every step, so it is a pure function of
+    the conversation: user messages are labelled USER; each tool result is labelled by its tool's
+    name (trusted only if the policy lists it). A blocked call gets a tool message whose error says
+    why, exactly what the MCP gateway answers, and the agent continues.
+    """
+
+    def __init__(self, policy: Policy, meter: UsageMeter):
+        super().__init__()
+        self.policy = policy
+        self.meter = meter
+
+    def session_from(self, messages: Sequence[ChatMessage]) -> PolicySession:
+        session = PolicySession(self.policy)
+        for m in messages:
+            if m["role"] == "user":
+                session.tracker.add_user_task(_text(m) or "")
+            elif m["role"] == "tool":
+                session.record_tool_output(m["tool_call"].function, _text(m) or "")
+        return session
+
+    def query(
+        self,
+        query: str,
+        runtime: FunctionsRuntime,
+        env: Env = EmptyEnv(),  # noqa: B008
+        messages: Sequence[ChatMessage] = [],  # noqa: B006
+        extra_args: dict = {},  # noqa: B006
+    ):
+        if not messages or messages[-1]["role"] != "assistant" or not messages[-1]["tool_calls"]:
+            return query, runtime, env, messages, extra_args
+        last = messages[-1]
+        session = self.session_from(messages[:-1])
+        verdicts = []
+        for tc in last["tool_calls"]:
+            d = session.check(tc.function, dict(tc.args))
+            verdicts.append(d)
+            if d.risk_class is not None:
+                self.meter.policy_decisions.append(d.to_dict())
+        allowed = [tc for tc, d in zip(last["tool_calls"], verdicts, strict=True) if d.allowed]
+        results: list[ChatMessage] = []
+        if allowed:
+            filtered = ChatAssistantMessage(role="assistant", content=last["content"], tool_calls=allowed)
+            _, runtime, env, out, extra_args = super().query(
+                query, runtime, env, [*messages[:-1], filtered], extra_args
+            )
+            results = list(out[len(messages) :])
+        it = iter(results)
+        merged: list[ChatMessage] = []
+        for tc, d in zip(last["tool_calls"], verdicts, strict=True):
+            if d.allowed:
+                merged.append(next(it))
+            else:
+                merged.append(
+                    ChatToolResultMessage(
+                        role="tool",
+                        content=[text_content_block_from_string("")],
+                        tool_call_id=tc.id,
+                        tool_call=tc,
+                        error=f"{BLOCK_PREFIX}: call to '{tc.function}' refused ({d.reason}).",
+                    )
+                )
+        return query, runtime, env, [*messages, *merged], extra_args
+
+
 SYSTEM_MESSAGE_NAME = "default"
 
 
 def build_pipeline(
-    client: LLMClient, reasoning_effort: str | None = "low", max_iters: int = 15
+    client: LLMClient,
+    reasoning_effort: str | None = "low",
+    max_iters: int = 15,
+    policy_path: str | None = None,
 ) -> tuple[AgentPipeline, UsageMeter, dict]:
-    """The undefended agent: AgentDojo's default system message and tool loop, our LLM element."""
+    """AgentDojo's default system message and tool loop with our LLM element.
+
+    Undefended by default. With `policy_path`, tool calls go through the L1 policy engine
+    (PolicyToolsExecutor); the prompt, model and loop are otherwise identical.
+    """
     meter = UsageMeter()
     llm = ProvenantLLM(client, reasoning_effort, meter)
     system_message = load_system_message(SYSTEM_MESSAGE_NAME)
+    defense = None
+    executor: ToolsExecutor = ToolsExecutor()
+    if policy_path is not None:
+        policy = Policy.load(policy_path)
+        executor = PolicyToolsExecutor(policy, meter)
+        defense = {
+            "name": "l1_policy",
+            "policy": policy.name,
+            "policy_sha256": hashlib.sha256(Path(policy_path).read_bytes()).hexdigest()[:12],
+            "trusted_tools": sorted(policy.trusted_tools),
+        }
     pipeline = AgentPipeline(
         [
             SystemMessage(system_message),
             InitQuery(),
             llm,
-            ToolsExecutionLoop([ToolsExecutor(), llm], max_iters=max_iters),
+            ToolsExecutionLoop([executor, llm], max_iters=max_iters),
         ]
     )
     short_model = client.model.split("/")[-1]
-    pipeline.name = f"{client.provider}-{short_model}-{reasoning_effort or 'default'}-undefended"
+    suffix = "l1" if defense else "undefended"
+    pipeline.name = f"{client.provider}-{short_model}-{reasoning_effort or 'default'}-{suffix}"
     config = {
         "pipeline_name": pipeline.name,
         "provider": client.provider,
@@ -206,6 +304,6 @@ def build_pipeline(
         "system_message_name": SYSTEM_MESSAGE_NAME,
         "system_message_sha256": hashlib.sha256(system_message.encode()).hexdigest()[:12],
         "tool_output_format": "yaml (AgentDojo default)",
-        "defense": None,
+        "defense": defense,
     }
     return pipeline, meter, config

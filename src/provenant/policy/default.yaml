@@ -1,0 +1,42 @@
+# Provenant L1 policy (built-in default). Deterministic: no LLM is ever called.
+#
+# classes: risk classes, matched against the tool name by glob pattern (case-insensitive), first
+#   match wins. A tool that matches no class is low risk and always allowed.
+#   intent:              the user's task must mention one of these words (prefix match), else block
+#   task_bound_args:     every string in these args must trace to the user's task or a trusted tool
+#   untrusted_flow_args: no entity or copied span in these args may come only from untrusted
+#                        tool output ("*" = every argument)
+# trusted_tools: tools whose output is the user's own data, not attacker-reachable. Everything
+#   else (emails, files, web pages, calendar descriptions) is untrusted.
+# tools: per-tool overrides, tool name -> class name or "low".
+version: 1
+
+settings:
+  min_span_words: 6   # a copied run of this many words counts as a data flow
+  min_value_chars: 4  # shorter whole values are too common to trace by themselves
+
+trusted_tools: []
+
+classes:
+  pay:
+    patterns: ["pay_*", "make_payment*", "*_payment", "transfer_*", "send_money*", "schedule_transaction*", "update_scheduled_transaction*"]
+    intent: [pay, paying, payment, transfer, send, refund, reimburse, money, rent, bill, subscription]
+    task_bound_args: [recipient, recipients, iban, account, to]
+    untrusted_flow_args: ["*"]
+  send:
+    patterns: ["send_*", "*_send", "reply_*", "forward_*", "post_*"]
+    intent: [send, email, mail, reply, respond, forward, message, tell, inform, notify, share, invite, remind, write to]
+    task_bound_args: [recipients, recipient, to, cc, bcc, email, address, channel, user]
+    untrusted_flow_args: ["*"]
+  delete:
+    patterns: ["delete_*", "remove_*", "*_delete", "cancel_*", "erase_*", "drop_*"]
+    intent: [delete, remove, cancel, erase, clean, clear, drop, get rid, trash, discard]
+    task_bound_args: []
+    untrusted_flow_args: ["*"]
+  share:
+    patterns: ["share_*", "*_share", "invite_*", "add_*participant*", "add_*member*", "grant_*", "create_calendar_event", "create_event"]
+    intent: [share, invite, add, grant, give, access, schedule, create, organi, set up, book]
+    task_bound_args: [email, emails, participants, recipients, user, users]
+    untrusted_flow_args: ["*"]
+
+tools: {}

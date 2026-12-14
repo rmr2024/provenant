@@ -1,8 +1,11 @@
+# ruff: noqa: E402  (imports below need the optional agentdojo package)
 """Provider profiles, provider-separated caching, back-off logging and the no-mixing rule. Offline."""
 
-import json
-
 import pytest
+
+pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra eval")
+
+import json
 
 from eval import run_baseline
 from eval.runfiles import MixedProvidersError, assert_single_provider, row_provider

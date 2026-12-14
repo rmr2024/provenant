@@ -37,7 +37,8 @@ class AuditLog:
         self._f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
         self._f.flush()
 
-    def append(self, *, direction, kind, method, msg_id, raw: bytes, msg, action) -> None:
+    def append(self, *, direction, kind, method, msg_id, raw: bytes, msg, action, **extra) -> None:
+        """One relayed message. `extra` (e.g. a block's `reason` and `policy`) is added when not None."""
         self._write(
             {
                 "type": "message",
@@ -49,6 +50,7 @@ class AuditLog:
                 "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
                 "message": msg if msg is not None else raw.decode("utf-8", "replace"),
+                **{k: v for k, v in extra.items() if v is not None},
             }
         )
 

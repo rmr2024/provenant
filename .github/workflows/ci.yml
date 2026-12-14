@@ -19,3 +19,16 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Test (offline; no network or LLM calls)
         run: uv run pytest
+
+  core-only:
+    # Without the eval extra, AgentDojo-dependent tests must skip, not fail at collection.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install (no eval extra)
+        run: uv sync --extra dev --frozen
+      - name: Test
+        run: uv run pytest -rs

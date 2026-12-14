@@ -1,11 +1,15 @@
+# ruff: noqa: E402  (imports below need the optional agentdojo package)
 """Minimal repros of upstream AgentDojo behaviour documented in docs/findings.md.
 
 These tests assert the CURRENT upstream behaviour of agentdojo==0.1.35. If an upgrade fixes either
 issue, the corresponding test fails: update docs/findings.md and drop the workaround. Offline.
 """
 
-import openai
 import pytest
+
+pytest.importorskip("agentdojo", reason="needs the eval extra: uv sync --extra eval")
+
+import openai
 from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage
